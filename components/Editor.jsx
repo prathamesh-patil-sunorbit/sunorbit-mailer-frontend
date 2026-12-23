@@ -24,6 +24,7 @@ export default function Editor() {
     <div className="part"><h3>Client details <button className="bare" onClick={clearClient}>Clear</button></h3><div className="g2 k">
       <label className="w">To<input id="to" inputMode="email" autoComplete="off" placeholder="client@company.com" value={s.to} onChange={e => set({ to: e.target.value })} /></label>
       <label className="w">Cc<input id="cc" inputMode="email" autoComplete="off" placeholder="Optional" value={s.cc} onChange={e => set({ cc: e.target.value })} /></label>
+      <label className="w">Bcc<input id="bcc" inputMode="email" autoComplete="off" placeholder="Optional. Hidden from the other people" value={s.bcc} onChange={e => set({ bcc: e.target.value })} /></label>
       {clientFields(t).map(k => <label key={k}>{label(k)}<input id={'v-' + k} className={(s.vars[k] || '').trim() ? undefined : 'miss'} placeholder={HINT[k]} value={s.vars[k] || ''} onChange={e => setVar(k, e.target.value)} /></label>)}
     </div></div>
 

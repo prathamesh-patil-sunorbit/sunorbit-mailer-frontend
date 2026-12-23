@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BRAND, toText } from '@/lib/email';
 import { addresses, checks, context, EMAIL, emailHtml } from '@/lib/client/message';
 import { allTemplates, ATTACH_MAX, attachedSize, attachments, call, current, draftTitle, emailDrafts, failed, fileSize, savedTemplate, set, subjectOf, templates, toast, useMailer } from '@/lib/client/store';
+import { PictureField } from './Field';
 import Icon from './Icon';
 import Modal from './Modal';
 
@@ -33,6 +34,17 @@ function Settings() {
   return <Modal title="Settings" onClose={close} onSubmit={save}>
     <h3>Your signature</h3><div className="g2 k">{mine('sender_name', 'Your name')}{mine('sender_role', 'Your role', 'e.g. Business Development')}{mine('sender_phone', 'Your phone', co.phone)}{mine('sender_email', 'Your email', co.email)}</div>
     <h3>Company details in every email</h3><div className="g2 k">{ours('company', 'Company name')}{ours('tagline', 'Tagline')}{ours('phone', 'Phone')}{ours('email', 'Email')}{ours('website', 'Website')}{ours('linkedin', 'LinkedIn')}{ours('instagram', 'Instagram')}{ours('facebook', 'Facebook')}</div>{ours('address', 'Address')}
+    <h3>Picture on every email</h3>
+    <p className="note">Added to every email and every template, for the whole team. Leave it on "No picture" to turn it off.</p>
+    <div className="g2 k">
+      <PictureField id="brPic" name="Picture" value={co.picture} onChange={v => setCo({ ...co, picture: v })} />
+      {co.picture && <>
+        {/^(upload:|asset:|https:)/.test(co.picture) && <img className="every" alt="" src={co.picture.startsWith('upload:') ? '/uploads/' + co.picture.slice(7) : co.picture === 'asset:orbit' ? '/assets/orbit.jpg' : co.picture} />}
+        <label className="w">Where it goes<select id="brAt" value={co.pictureAt} onChange={e => setCo({ ...co, pictureAt: e.target.value })}><option value="top">Top, under the logo</option><option value="bottom">Bottom, before the footer</option></select></label>
+        <label className="w">Link when clicked (optional)<input id="brLink" inputMode="url" placeholder="https://" value={co.pictureLink} onChange={e => setCo({ ...co, pictureLink: e.target.value })} /></label>
+        <label className="w">Description (shown if pictures are blocked)<input id="brAlt" value={co.pictureAlt} onChange={e => setCo({ ...co, pictureAlt: e.target.value })} /></label>
+      </>}
+    </div>
     <div className="row"><button type="button" className="bare" onClick={() => call('POST', '/api/logout', {}).then(() => location.reload(), failed)}>Sign out</button><button type="button" onClick={close}>Cancel</button><button className="go">Save settings</button></div>
   </Modal>;
 }
@@ -45,14 +57,14 @@ function Review() {
     if (test && !EMAIL.test(mine)) return toast('Add your own email in Settings first.');
     setBusy(test ? 'test' : 'send');
     try {
-      const r = await call('POST', '/api/send', { to, cc: test ? [] : addresses(s.cc), test, subject: (test ? 'Test: ' : '') + subjectOf(s), html: emailHtml(s, 'send'), text: toText(current(s), context(s, 'send')), fromName: s.vars.sender_name, replyTo: mine, template: current(s).name, attachments: files, draftId: test ? undefined : s.draftId || undefined });
+      const r = await call('POST', '/api/send', { to, cc: test ? [] : addresses(s.cc), bcc: test ? [] : addresses(s.bcc), test, subject: (test ? 'Test: ' : '') + subjectOf(s), html: emailHtml(s, 'send'), text: toText(current(s), context(s, 'send')), fromName: s.vars.sender_name, replyTo: mine, template: current(s).name, attachments: files, draftId: test ? undefined : s.draftId || undefined });
       close(); if (!test) set({ files: [], draftId: null }); toast(r.rejected?.length ? 'Sent, but refused for: ' + r.rejected.join(', ') : `Email sent to ${to.join(', ')}.`);
     } catch (e) { close(); failed(e); }
   }
   return <Modal title="Review and send" onClose={() => !busy && close()} onSubmit={() => !busy && !s.uploading && !stop && s.mail && send(false)}>
-    <dl><dt>To</dt><dd>{s.to || 'Not set'}</dd>{s.cc && <><dt>Cc</dt><dd>{s.cc}</dd></>}<dt>Subject</dt><dd>{subjectOf(s) || 'Not set'}</dd></dl>
+    <dl><dt>To</dt><dd>{s.to || 'Not set'}</dd>{s.cc && <><dt>Cc</dt><dd>{s.cc}</dd></>}{s.bcc && <><dt>Bcc</dt><dd>{s.bcc}</dd></>}<dt>Subject</dt><dd>{subjectOf(s) || 'Not set'}</dd></dl>
     <div className="att">
-      <div className="att-h"><h3>Attachments</h3><span className="note">{s.files.length ? `${fileSize(used)} of ${fileSize(ATTACH_MAX)}` : 'Any type of file, up to 28 MB in all.'}</span></div>
+      <div className="att-h"><h3>Attachments</h3><span className="note">{s.files.length ? `${fileSize(used)} of ${fileSize(ATTACH_MAX)}` : 'Any type of file, up to 25 MB in all.'}</span></div>
       {s.files.length > 0 && <ul className="chips">{s.files.map(f => <li key={f.id}><span className="fn" title={f.name}>{f.name}</span><small>{fileSize(f.size)}</small><a className="ic" href={'/api/attachments/' + f.id + '?name=' + encodeURIComponent(f.name)} target="_blank" rel="noopener" aria-label={'Open ' + f.name} title="Open"><Icon name="eye" /></a><button type="button" className="bare" aria-label={'Remove ' + f.name} title="Remove" disabled={!!busy} onClick={() => attachments.remove(f.id)}><Icon name="close" /></button></li>)}</ul>}
       <input ref={picker} type="file" hidden multiple aria-label="Choose files to attach" onChange={e => { const l = [...e.target.files]; e.target.value = ''; attachments.add(l); }} />
       <button type="button" disabled={!!busy || !!s.uploading} onClick={() => picker.current.click()}><Icon name="clip" /> {s.uploading ? 'Attaching ' + s.uploading : 'Attach files'}</button>
@@ -97,7 +109,7 @@ function Sent() {
   const [list, setList] = useState(null);
   useEffect(() => { call('GET', '/api/sent').then(setList, e => { close(); failed(e); }); }, []);
   return <Modal title="Sent emails" onClose={close} onSubmit={close}>
-    <div className="log">{!list ? <p className="note">Loading</p> : !list.length ? <p className="note">Emails you send will be listed here.</p> : list.map((x, i) => <div key={i}><b>{x.subject}</b><small>{x.to.join(', ')}, by {x.by || 'SunOrbit'}, {new Date(x.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</small>{x.files?.length > 0 && <small className="fl"><Icon name="clip" /> {x.files.join(', ')}</small>}</div>)}</div>
+    <div className="log">{!list ? <p className="note">Loading</p> : !list.length ? <p className="note">Emails you send will be listed here.</p> : list.map((x, i) => <div key={i}><b>{x.subject}</b><small>{x.to.join(', ')}, by {x.by || 'SunOrbit'}, {new Date(x.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</small>{x.cc?.length > 0 && <small>Cc: {x.cc.join(', ')}</small>}{x.bcc?.length > 0 && <small>Bcc: {x.bcc.join(', ')}</small>}{x.files?.length > 0 && <small className="fl"><Icon name="clip" /> {x.files.join(', ')}</small>}</div>)}</div>
     <div className="row"><button id="closeSent">Close</button></div>
   </Modal>;
 }

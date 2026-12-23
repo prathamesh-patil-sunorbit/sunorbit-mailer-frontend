@@ -7,7 +7,7 @@ const backend = (process.env.BACKEND_URL || 'http://127.0.0.1:4000').replace(/\/
 export default {
   poweredByHeader: false,
   experimental: {
-    /* Attached files can total 28 MB (the most Amazon SES sends), and sending them can take a while */
+    /* Attached files can total 25 MB (the most Gmail sends), and sending them can take a while */
     proxyClientMaxBodySize: '30mb',
     proxyTimeout: 120000
   },

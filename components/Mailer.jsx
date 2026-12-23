@@ -14,7 +14,10 @@ export default function Mailer({ initial }) {
   useEffect(() => { init(initial); }, [initial]);
   useEffect(() => {
     const key = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); templates.save(); } };
-    addEventListener('keydown', key); return () => removeEventListener('keydown', key);
+    /* A file dropped outside a picture spot would make the browser open it and leave the mailer */
+    const stop = e => { if ([...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); };
+    addEventListener('keydown', key); addEventListener('dragover', stop); addEventListener('drop', stop);
+    return () => { removeEventListener('keydown', key); removeEventListener('dragover', stop); removeEventListener('drop', stop); };
   }, []);
   return <>
     <header>

@@ -1,7 +1,50 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { emailHtml, kilobytes } from '@/lib/client/message';
-import { set, subjectOf, useMailer } from '@/lib/client/store';
+import { failed, pictureFrom, placePicture, set, subjectOf, uploadPicture, useMailer } from '@/lib/client/store';
+
+/* Pictures inside text can be dragged in the preview to any line; a picture from the computer can be dropped there too.
+   An orange line shows where it will go. */
+function dragPictures(d) {
+  const bar = d.createElement('div'); bar.style.cssText = 'position:absolute;height:3px;border-radius:2px;background:#F78D1E;box-shadow:0 0 0 3px #F78D1E33;pointer-events:none;display:none;z-index:9';
+  d.body.append(bar);
+  let moving = null;
+  d.querySelectorAll('[data-pic]').forEach(p => { p.style.cursor = 'grab'; p.title = 'Drag to move this picture'; p.querySelector('img')?.setAttribute('draggable', 'true'); });
+  const spot = e => {                                       // the nearest line, and whether to go above or below it
+    let best = null, dist = 1e9;
+    for (const el of d.querySelectorAll('[data-l]')) {
+      const r = el.getBoundingClientRect(), k = e.clientY < r.top ? r.top - e.clientY : e.clientY > r.bottom ? e.clientY - r.bottom : 0;
+      if (k < dist) { dist = k; best = { el, r }; }
+    }
+    if (!best || dist > 90) return null;
+    const after = e.clientY > best.r.top + best.r.height / 2, el = best.el;
+    return { b: +el.closest('[data-b]').dataset.b, line: +el.dataset.l, after, r: best.r, wide: (el.tagName === 'SPAN' ? el.parentElement : el.tagName === 'TR' ? el.closest('table') : el).getBoundingClientRect() };
+  };
+  const show = s => {
+    if (!s) { bar.style.display = 'none'; return; }
+    const y = (s.after ? s.r.bottom + 5 : s.r.top - 5) + d.documentElement.scrollTop;
+    Object.assign(bar.style, { display: 'block', left: s.wide.left + 'px', width: s.wide.width + 'px', top: y - 1 + 'px' });
+  };
+  const files = e => [...(e.dataTransfer?.types || [])].includes('Files');
+  d.addEventListener('dragstart', e => {
+    const p = e.target.closest?.('[data-pic]'); if (!p) { e.preventDefault(); return; }   // only pictures inside text can be moved
+    moving = { b: +p.closest('[data-b]').dataset.b, line: +p.dataset.pic };
+    e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', '');
+  });
+  d.addEventListener('dragover', e => { if (!moving && !files(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = moving ? 'move' : 'copy'; show(spot(e)); });
+  d.addEventListener('dragleave', e => { if (!e.relatedTarget) show(null); });
+  d.addEventListener('dragend', () => { moving = null; show(null); });
+  d.addEventListener('drop', async e => {
+    if (!moving && !files(e)) return;
+    e.preventDefault(); show(null);
+    const to = spot(e), from = moving; moving = null;
+    if (!to) return failed({ message: 'Drop the picture on a line of text.' });
+    if (from) return placePicture(from, to);
+    const f = pictureFrom(e); if (!f) return failed({ message: 'That is not a picture. Use PNG, JPG or GIF, or attach it as a file in Review and send.' });
+    try { placePicture(null, to, await uploadPicture(f)); } catch (x) { failed(x); }
+  });
+}
+
 
 export default function Preview() {
   const s = useMailer(), frame = useRef(null), mail = useRef(null), stage = useRef(null), screen = useRef(null), device = useRef(s.device);
@@ -30,8 +73,9 @@ export default function Preview() {
   const loaded = useCallback(() => {
     const d = frame.current?.contentDocument; if (!d?.body || d.body.dataset.set) return; d.body.dataset.set = '1'; fit();
     d.querySelectorAll('img').forEach(i => { i.onload = fit; });
-    const st = d.createElement('style'); st.textContent = '[data-b]{cursor:pointer}[data-b]:hover{outline:2px solid #F78D1E;outline-offset:-2px}'; d.head.append(st);
-    d.addEventListener('click', e => { e.preventDefault(); const b = e.target.closest('[data-b]'); if (b) set({ open: +b.dataset.b, tab: 'edit' }); });
+    const st = d.createElement('style'); st.textContent = '[data-b],[data-every]{cursor:pointer}[data-b]:hover,[data-every]:hover{outline:2px solid #F78D1E;outline-offset:-2px}'; d.head.append(st);
+    d.addEventListener('click', e => { e.preventDefault(); if (e.target.closest('[data-every]')) return set({ dialog: 'settings' }); const b = e.target.closest('[data-b]'); if (b) set({ open: +b.dataset.b, tab: 'edit' }); });
+    dragPictures(d);
   }, [fit]);
   useEffect(loaded, [loaded]);                             // the frame can finish before React is listening
 
